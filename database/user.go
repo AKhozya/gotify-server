@@ -86,6 +86,26 @@ func (d *GormDatabase) UpdateUser(user *model.User) error {
 	return d.updateExisting(user)
 }
 
+// UpdateUserColumns updates only the given columns of a user and returns the
+// stored user after the update, or nil if the user doesn't exist anymore.
+func (d *GormDatabase) UpdateUserColumns(user *model.User, columns ...string) (*model.User, error) {
+	var stored *model.User
+	err := d.DB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Model(user).Select(columns).Updates(user).Error; err != nil {
+			return err
+		}
+		// Read the user back instead of checking the affected rows, because
+		// mysql doesn't count rows that already have the new values.
+		var err error
+		stored, err = (&GormDatabase{DB: tx}).GetUserByID(user.ID)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return stored, nil
+}
+
 // CreateUser creates a user.
 func (d *GormDatabase) CreateUser(user *model.User) error {
 	return d.DB.Create(user).Error
