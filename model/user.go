@@ -80,11 +80,10 @@ type UpdateUserExternal struct {
 	// required: true
 	// example: unicorn
 	Name string `binding:"required" json:"name" query:"name" form:"name"`
-	// If the user is an administrator.
+	// If the user is an administrator. Leave out to keep the current value.
 	//
-	// required: true
 	// example: true
-	Admin bool `json:"admin" form:"admin" query:"admin"`
+	Admin *bool `json:"admin" form:"admin" query:"admin"`
 	// The user password. For login. Empty for using old password
 	//
 	// example: nrocinu
