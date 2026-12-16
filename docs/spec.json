@@ -3455,12 +3455,11 @@
       "type": "object",
       "title": "UpdateUserExternal Model",
       "required": [
-        "name",
-        "admin"
+        "name"
       ],
       "properties": {
         "admin": {
-          "description": "If the user is an administrator.",
+          "description": "If the user is an administrator. Leaving this field out keeps the current admin status.",
           "type": "boolean",
           "x-go-name": "Admin",
           "example": true
