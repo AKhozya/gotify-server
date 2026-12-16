@@ -19,6 +19,7 @@ type UserDatabase interface {
 	GetUserByID(id uint) (*model.User, error)
 	DeleteUserByID(id uint) error
 	UpdateUser(user *model.User) error
+	UpdateUserColumns(user *model.User, columns ...string) (*model.User, error)
 	CreateUser(user *model.User) error
 	CountUser(condition ...any) (int64, error)
 }
@@ -455,13 +456,18 @@ func (a *UserAPI) UpdateUserByID(ctx *gin.Context) {
 				if success := successOrAbort(ctx, 500, err); !success {
 					return
 				}
-				if !updatedUser.Admin && dbUser.Admin && adminCount == 1 {
+				if updatedUser.Admin != nil && !*updatedUser.Admin && dbUser.Admin && adminCount == 1 {
 					ctx.AbortWithError(400, errors.New("cannot delete last admin"))
 					return
 				}
 
+				// Only write requested fields, so that concurrent changes to the others are kept.
+				columns := []string{"name"}
 				dbUser.Name = updatedUser.Name
-				dbUser.Admin = updatedUser.Admin
+				if updatedUser.Admin != nil {
+					columns = append(columns, "admin")
+					dbUser.Admin = *updatedUser.Admin
+				}
 
 				if updatedUser.Pass != "" {
 					if err := password.ValidateNewPassword(updatedUser.Pass); err != nil {
@@ -473,13 +479,19 @@ func (a *UserAPI) UpdateUserByID(ctx *gin.Context) {
 						ctx.AbortWithError(http.StatusInternalServerError, fmt.Errorf("failed to prepare password: %s", err))
 						return
 					}
+					columns = append(columns, "pass")
 					dbUser.Pass = pw
 				}
-				if err := a.DB.UpdateUser(dbUser); err != nil {
+				storedUser, err := a.DB.UpdateUserColumns(dbUser, columns...)
+				if err != nil {
 					handleUserError(ctx, err)
 					return
 				}
-				ctx.JSON(200, toExternalUser(dbUser))
+				if storedUser == nil {
+					ctx.AbortWithError(404, errors.New("user does not exist"))
+					return
+				}
+				ctx.JSON(200, toExternalUser(storedUser))
 			} else {
 				ctx.AbortWithError(404, errors.New("user does not exist"))
 			}
