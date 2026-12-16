@@ -451,17 +451,19 @@ func (a *UserAPI) UpdateUserByID(ctx *gin.Context) {
 				return
 			}
 			if dbUser != nil {
-				adminCount, err := a.DB.CountUser(&model.User{Admin: true})
-				if success := successOrAbort(ctx, 500, err); !success {
-					return
-				}
-				if !updatedUser.Admin && dbUser.Admin && adminCount == 1 {
-					ctx.AbortWithError(400, errors.New("cannot delete last admin"))
-					return
+				if updatedUser.Admin != nil {
+					adminCount, err := a.DB.CountUser(&model.User{Admin: true})
+					if success := successOrAbort(ctx, 500, err); !success {
+						return
+					}
+					if !*updatedUser.Admin && dbUser.Admin && adminCount == 1 {
+						ctx.AbortWithError(400, errors.New("cannot delete last admin"))
+						return
+					}
+					dbUser.Admin = *updatedUser.Admin
 				}
 
 				dbUser.Name = updatedUser.Name
-				dbUser.Admin = updatedUser.Admin
 
 				if updatedUser.Pass != "" {
 					if err := password.ValidateNewPassword(updatedUser.Pass); err != nil {
