@@ -19,6 +19,7 @@ type UserDatabase interface {
 	GetUserByID(id uint) (*model.User, error)
 	DeleteUserByID(id uint) error
 	UpdateUser(user *model.User) error
+	UpdateUserColumns(user *model.User, columns ...string) (*model.User, error)
 	CreateUser(user *model.User) error
 	CountUser(condition ...any) (int64, error)
 }
@@ -402,6 +403,8 @@ func (a *UserAPI) ChangePassword(ctx *gin.Context) {
 //
 // Update a user.
 //
+// If admin is unset, then the current admin status of the user is kept.
+//
 // Requires elevated authentication.
 //
 //	---
@@ -451,17 +454,22 @@ func (a *UserAPI) UpdateUserByID(ctx *gin.Context) {
 				return
 			}
 			if dbUser != nil {
-				adminCount, err := a.DB.CountUser(&model.User{Admin: true})
-				if success := successOrAbort(ctx, 500, err); !success {
-					return
-				}
-				if !updatedUser.Admin && dbUser.Admin && adminCount == 1 {
-					ctx.AbortWithError(400, errors.New("cannot delete last admin"))
-					return
-				}
-
+				// Only write the columns set by the request, to not undo concurrent changes.
+				columns := []string{"name"}
 				dbUser.Name = updatedUser.Name
-				dbUser.Admin = updatedUser.Admin
+
+				if updatedUser.Admin != nil {
+					adminCount, err := a.DB.CountUser(&model.User{Admin: true})
+					if success := successOrAbort(ctx, 500, err); !success {
+						return
+					}
+					if !*updatedUser.Admin && dbUser.Admin && adminCount == 1 {
+						ctx.AbortWithError(400, errors.New("cannot delete last admin"))
+						return
+					}
+					dbUser.Admin = *updatedUser.Admin
+					columns = append(columns, "admin")
+				}
 
 				if updatedUser.Pass != "" {
 					if err := password.ValidateNewPassword(updatedUser.Pass); err != nil {
@@ -474,12 +482,19 @@ func (a *UserAPI) UpdateUserByID(ctx *gin.Context) {
 						return
 					}
 					dbUser.Pass = pw
+					columns = append(columns, "pass")
 				}
-				if err := a.DB.UpdateUser(dbUser); err != nil {
+				// Columns not set by the request may have been changed concurrently, so return the stored user.
+				storedUser, err := a.DB.UpdateUserColumns(dbUser, columns...)
+				if err != nil {
 					handleUserError(ctx, err)
 					return
 				}
-				ctx.JSON(200, toExternalUser(dbUser))
+				if storedUser == nil {
+					ctx.AbortWithError(404, errors.New("user does not exist"))
+					return
+				}
+				ctx.JSON(200, toExternalUser(storedUser))
 			} else {
 				ctx.AbortWithError(404, errors.New("user does not exist"))
 			}
