@@ -2432,7 +2432,7 @@
             "basicAuth": []
           }
         ],
-        "description": "Requires elevated authentication.",
+        "description": "If admin is unset, then the current admin status of the user is kept.\n\nRequires elevated authentication.",
         "consumes": [
           "application/json"
         ],
@@ -3455,12 +3455,11 @@
       "type": "object",
       "title": "UpdateUserExternal Model",
       "required": [
-        "name",
-        "admin"
+        "name"
       ],
       "properties": {
         "admin": {
-          "description": "If the user is an administrator.",
+          "description": "If the user is an administrator. If unset, then the current status is kept.",
           "type": "boolean",
           "x-go-name": "Admin",
           "example": true
