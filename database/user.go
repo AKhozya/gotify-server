@@ -86,6 +86,25 @@ func (d *GormDatabase) UpdateUser(user *model.User) error {
 	return d.updateExisting(user)
 }
 
+// UpdateUserColumns updates only the given columns of a user and then fills user with the stored values.
+// Both happen in one transaction: nothing is saved when the read fails, and the row stays locked after
+// the update, so the read cannot return a later update. Returns gorm.ErrRecordNotFound if the user does
+// not exist. The given user is unchanged on errors.
+func (d *GormDatabase) UpdateUserColumns(user *model.User, columns ...string) error {
+	stored := new(model.User)
+	err := d.DB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Select(columns).Updates(user).Error; err != nil {
+			return err
+		}
+		return tx.Where("id = ?", user.ID).Take(stored).Error
+	})
+	if err != nil {
+		return err
+	}
+	*user = *stored
+	return nil
+}
+
 // CreateUser creates a user.
 func (d *GormDatabase) CreateUser(user *model.User) error {
 	return d.DB.Create(user).Error
