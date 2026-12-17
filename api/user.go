@@ -19,6 +19,7 @@ type UserDatabase interface {
 	GetUserByID(id uint) (*model.User, error)
 	DeleteUserByID(id uint) error
 	UpdateUser(user *model.User) error
+	UpdateUserColumns(user *model.User, columns ...string) error
 	CreateUser(user *model.User) error
 	CountUser(condition ...any) (int64, error)
 }
@@ -451,17 +452,22 @@ func (a *UserAPI) UpdateUserByID(ctx *gin.Context) {
 				return
 			}
 			if dbUser != nil {
-				adminCount, err := a.DB.CountUser(&model.User{Admin: true})
-				if success := successOrAbort(ctx, 500, err); !success {
-					return
-				}
-				if !updatedUser.Admin && dbUser.Admin && adminCount == 1 {
-					ctx.AbortWithError(400, errors.New("cannot delete last admin"))
-					return
-				}
-
+				// Only save the sent fields, to not overwrite concurrent changes to the others.
+				columns := []string{"name"}
 				dbUser.Name = updatedUser.Name
-				dbUser.Admin = updatedUser.Admin
+
+				if updatedUser.Admin != nil {
+					adminCount, err := a.DB.CountUser(&model.User{Admin: true})
+					if success := successOrAbort(ctx, 500, err); !success {
+						return
+					}
+					if !*updatedUser.Admin && dbUser.Admin && adminCount == 1 {
+						ctx.AbortWithError(400, errors.New("cannot delete last admin"))
+						return
+					}
+					dbUser.Admin = *updatedUser.Admin
+					columns = append(columns, "admin")
+				}
 
 				if updatedUser.Pass != "" {
 					if err := password.ValidateNewPassword(updatedUser.Pass); err != nil {
@@ -474,8 +480,14 @@ func (a *UserAPI) UpdateUserByID(ctx *gin.Context) {
 						return
 					}
 					dbUser.Pass = pw
+					columns = append(columns, "pass")
 				}
-				if err := a.DB.UpdateUser(dbUser); err != nil {
+				// This also refreshes dbUser, because fields that were not sent may have changed since the first read.
+				if err := a.DB.UpdateUserColumns(dbUser, columns...); err != nil {
+					if errors.Is(err, gorm.ErrRecordNotFound) {
+						ctx.AbortWithError(404, errors.New("user does not exist"))
+						return
+					}
 					handleUserError(ctx, err)
 					return
 				}
